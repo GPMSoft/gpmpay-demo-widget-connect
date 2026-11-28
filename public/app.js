@@ -25,27 +25,26 @@ const money = (v) => Number(v).toLocaleString("vi-VN");
 const date = (v) => (v ? new Date(v).toLocaleString("vi-VN") : "—");
 const escape = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-const savingPercent = (plan) =>
-  plan.salePrice === null ? 0 : Math.round((1 - Number(plan.salePrice) / Number(plan.price)) * 100);
+const pointText = (v) => `${money(v)} point`;
 
-/** Thẻ chọn gói khi tạo bill gia hạn — đối tác thật hiển thị y như vậy trên FE của họ, rồi gửi `plan.id` lên. */
-function renderPlans(container, bank, inputName) {
-  if (!bank || bank.plans.length === 0) {
-    container.innerHTML = '<p class="empty">Ngân hàng này chưa có gói nào.</p>';
+/** Thẻ chọn gói — đối tác thật hiển thị y như vậy trên FE của họ, rồi gửi `plan.id` lên. */
+function renderPlans(container, plans, inputName) {
+  if (plans.length === 0) {
+    container.innerHTML = '<p class="empty">Chưa có gói nào.</p>';
     return;
   }
-  const checkedId = bank.plans[0].id;
-  container.innerHTML = bank.plans
-    .map((plan) => {
-      const saving = savingPercent(plan);
-      const perMonth = Math.round(plan.amount / plan.planMonths);
+  container.innerHTML = plans
+    .map((plan, i) => {
+      const price = plan.salePoint ?? plan.point;
+      const saving = plan.salePoint === null ? 0 : Math.round((1 - Number(plan.salePoint) / Number(plan.point)) * 100);
       return `<label class="choice">
-        <input type="radio" name="${inputName}" value="${plan.id}" required ${plan.id === checkedId ? "checked" : ""} />
+        <input type="radio" name="${inputName}" value="${plan.id}" required ${i === 0 ? "checked" : ""} />
         ${saving > 0 ? `<span class="badge">-${saving}%</span>` : ""}
-        <span class="title">${plan.planMonths} tháng</span>
-        <span class="price">${money(plan.amount)}đ</span>
-        ${saving > 0 ? `<span class="was">${money(plan.price)}đ</span>` : ""}
-        <span class="sub">≈ ${money(perMonth)}đ/tháng</span>
+        <span class="title">${escape(plan.name)}</span>
+        <span class="price">${pointText(price)}</span>
+        ${saving > 0 ? `<span class="was">${pointText(plan.point)}</span>` : ""}
+        <span class="sub">${plan.planMonths} tháng · ${plan.transactionLimit === null ? "không giới hạn GD" : `${money(plan.transactionLimit)} GD/tháng`}</span>
+        ${plan.overagePoint === null ? "" : `<span class="sub">vượt ngưỡng ${pointText(plan.overagePoint)}/GD</span>`}
       </label>`;
     })
     .join("");
@@ -59,21 +58,25 @@ async function loadBanks() {
         <td>${escape(b.code)}</td>
         <td>${escape(b.name)}</td>
         <td><code>${escape(b.bin)}</code></td>
-        <td>${b.plans.map((p) => `${p.planMonths} tháng`).join(", ") || "—"}</td>
+        <td>${b.plans.map((p) => escape(p.name)).join(", ") || "—"}</td>
       </tr>`,
     )
     .join("");
 }
 
-/** Hộp chọn gói cho một STK; chỉ hiện gói của đúng ngân hàng STK đó. */
-function pickPlan(account, { title, hint, okText }) {
+/** Hộp chọn gói: mua cho một STK (gói của đúng ngân hàng STK) hoặc mua trước theo email (gói mọi ngân hàng). */
+function pickPlan({ account, title, hint }) {
   const dialog = $("#plan-dialog");
-  const bank = banks.find((b) => b.code === account.bankCode);
+  const plans = account
+    ? banks.find((b) => b.code === account.bankCode)?.plans ?? []
+    : banks.flatMap((b) => b.plans.map((plan) => ({ ...plan, name: `${b.shortName} · ${plan.name}` })));
   $("#plan-dialog-title").textContent = title;
   $("#plan-dialog-hint").innerHTML = hint;
-  $("#plan-dialog-ok").textContent = okText;
-  $("#plan-dialog-account").textContent = `${account.bankCode} ${account.accountNumber}`;
-  renderPlans($("#plan-dialog-picker"), bank, "newPlanId");
+  $("#plan-dialog-ok").textContent = "Mua gói";
+  $("#plan-dialog-account").textContent = account ? `${account.bankCode} ${account.accountNumber}` : "";
+  $("#plan-dialog-email").hidden = !!account;
+  dialog.querySelector("input[name=email]").required = !account;
+  renderPlans($("#plan-dialog-picker"), plans, "newPlanId");
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) => {
@@ -81,7 +84,50 @@ function pickPlan(account, { title, hint, okText }) {
       "close",
       () => {
         const picked = dialog.querySelector("input[name=newPlanId]:checked");
-        resolve(dialog.returnValue === "save" && picked ? picked.value : null);
+        const email = dialog.querySelector("input[name=email]").value.trim();
+        resolve(dialog.returnValue === "save" && picked ? { planId: picked.value, email } : null);
+      },
+      { once: true },
+    );
+  });
+}
+
+const supportsOverage = (sub) =>
+  sub.source !== "FREE" && sub.source !== "GIFT" && sub.transactionLimit !== null && sub.overagePoint !== null;
+
+/** Gói đối tác mua: gia hạn + vượt ngưỡng. Gói quà: chuyển FREE khi hết hạn. */
+function askSettings(sub, title) {
+  const dialog = $("#settings-dialog");
+  const form = dialog.querySelector("form");
+  const gift = sub.source === "GIFT";
+  const overage = supportsOverage(sub);
+  $("#settings-dialog-plan").textContent = title;
+  $("#settings-renew").hidden = gift;
+  $("#settings-gift").hidden = !gift;
+  $("#settings-gift-expires").textContent = date(sub.expiresAt);
+  form.elements.fallbackToFree.checked = sub.fallbackToFree;
+  form.elements.autoRenew.checked = sub.autoRenew;
+  form.elements.allowOverage.checked = sub.allowOverage;
+  form.elements.overagePointCap.value = sub.overagePointCap ?? "";
+  $("#settings-overage").hidden = !overage;
+  $("#settings-overage-hint").textContent = overage
+    ? `Hết lượt của tháng, mỗi giao dịch thêm trừ ${pointText(sub.overagePoint)}. Chỉ áp dụng trong thời hạn gói — gói hết hạn không trừ vượt ngưỡng.`
+    : "";
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener(
+      "close",
+      () => {
+        if (dialog.returnValue !== "save") return resolve(null);
+        if (gift) return resolve({ fallbackToFree: form.elements.fallbackToFree.checked });
+        const cap = form.elements.overagePointCap.value;
+        resolve({
+          autoRenew: form.elements.autoRenew.checked,
+          ...(overage
+            ? { allowOverage: form.elements.allowOverage.checked, overagePointCap: cap === "" ? null : Number(cap) }
+            : {}),
+        });
       },
       { once: true },
     );
@@ -109,7 +155,6 @@ function askSimulation(account) {
   });
 }
 
-/** Mở widget bằng link_token server vừa tạo; kết quả báo về qua callback. */
 /** Đọc tuỳ chọn hiển thị: popup (có thể chỉnh kích thước) hoặc nhúng, font và cỡ chữ. */
 function displayOptions() {
   const form = new FormData($("#display-form"));
@@ -173,14 +218,25 @@ $("#connect-form").addEventListener("submit", async (event) => {
   }
 });
 
+const SUBSCRIPTION_STATUS_LABEL = { PENDING: "Chờ kết nối", ACTIVE: "Đang chạy", EXPIRED: "Hết hạn", CANCELLED: "Đã huỷ" };
+const SUBSCRIPTION_SOURCE_LABEL = { PURCHASE: "mua", GIFT: "quà", FREE: "FREE", MIGRATED: "chuyển đổi" };
+
+const subscriptionText = (sub) =>
+  sub
+    ? `${SUBSCRIPTION_SOURCE_LABEL[sub.source] ?? sub.source} · ${SUBSCRIPTION_STATUS_LABEL[sub.status] ?? sub.status}`
+    : "Chưa có gói";
+
 const accountData = (a) =>
   `data-bank="${escape(a.bank.code)}" data-account-number="${escape(a.accountNumber)}"`;
+
+let shownAccounts = [];
 
 async function loadAccounts() {
   const day = $("#expiry-filter").elements.expiresBefore.value;
   // Hết ngày đã chọn theo giờ Việt Nam.
   const query = day ? `?expiresBefore=${encodeURIComponent(`${day}T23:59:59.999+07:00`)}` : "";
   const { data } = await call("GET", `/api/bank-accounts${query}`);
+  shownAccounts = data;
   if (!day) fillTransactionAccounts(data);
   $("#accounts").innerHTML = data
     .map(
@@ -188,13 +244,15 @@ async function loadAccounts() {
         <td>${escape(a.user.email)}</td>
         <td>${escape(a.bank.shortName)} ${escape(a.accountNumber)}<br><small>${escape(a.ownerName)}</small></td>
         <td>${escape(a.platform?.name ?? "—")}</td>
-        <td>${a.deletedAt ? "Đã huỷ" : escape(a.status)}${a.active ? ' · <span class="ok">còn hạn</span>' : ' · <span class="bad">chưa có hạn</span>'}</td>
+        <td>${a.deletedAt ? "Đã huỷ" : escape(a.status)}</td>
+        <td>${a.active ? `<span class="ok">${escape(subscriptionText(a.subscription))}</span>` : `<span class="bad">${escape(a.subscription ? subscriptionText(a.subscription) : "Chưa có gói")}</span>`}</td>
         <td>${date(a.expiresAt)}</td>
         <td>${
           a.deletedAt
             ? ""
             : `<div class="actions">
-                <button class="small" data-create-bill="${a.id}" ${accountData(a)}>Tạo bill gia hạn</button>
+                <button class="small" data-buy="${a.id}" ${accountData(a)}>Mua gói</button>
+                ${a.subscription && a.subscription.status !== "CANCELLED" && a.subscription.source !== "FREE" ? `<button class="small" data-account-settings="${a.id}">Cài đặt gói</button>` : ""}
                 ${config.paymentSimulation ? `<button class="small" data-simulate="${a.id}" ${accountData(a)}>Giả lập giao dịch</button>` : ""}
                 <button class="small danger" data-disconnect="${a.id}">Huỷ kết nối</button>
               </div>`
@@ -300,7 +358,7 @@ function sessionStatusCell(sessionId) {
   const result = sessionResults.get(sessionId);
   if (!result) return "—";
   const account = result.bankAccount
-    ? `<br><small>${escape(result.bankAccount.bank.code)} ${escape(result.bankAccount.accountNumber)} · ${escape(result.bankAccount.status)}${result.bankAccount.deletedAt ? " · đã huỷ" : ""}</small>`
+    ? `<br><small>${escape(result.bankAccount.bank.code)} ${escape(result.bankAccount.accountNumber)} · ${escape(result.bankAccount.status)}${result.bankAccount.deletedAt ? " · đã huỷ" : ` · ${escape(subscriptionText(result.bankAccount.subscription))}`}</small>`
     : "";
   return `${SESSION_STATUS_LABEL[result.status] ?? escape(result.status)}${account}`;
 }
@@ -334,48 +392,65 @@ async function checkSession(sessionId) {
   }
 }
 
-async function loadBills() {
-  const { data } = await call("GET", "/api/bills?status=PENDING");
-  $("#bills").innerHTML = data
-    .map(
-      (b) => `<tr>
-        <td>${b.batch?.status === "PENDING" ? "" : `<input type="checkbox" data-select-bill="${b.id}">`}</td>
-        <td><code>${escape(b.code)}</code>${b.batch?.status === "PENDING" ? `<br><small>trong ${escape(b.batch.code)}</small>` : ""}</td>
-        <td>${escape(b.bankAccount.bank.shortName)} ${escape(b.bankAccount.accountNumber)}<br><small>${escape(b.bankAccount.email)}</small></td>
-        <td>${money(b.totalAmount)}</td>
-        <td>${money(b.discountAmount)}</td>
-        <td><strong>${money(b.amount)}</strong></td>
-        <td>${b.planMonths} tháng</td>
-        <td><div class="actions">
-          ${
-            b.batch?.status === "PENDING"
-              ? "<small>Trả qua bill gộp</small>"
-              : `<button class="small" data-bill="${b.id}">Xem QR</button>
-          ${config.paymentSimulation ? `<button class="small" data-pay="${b.id}">Giả lập đã thanh toán</button>` : ""}`
-          }
-        </div></td>
+async function loadBalance() {
+  const { balance, transactions } = await call("GET", "/api/balance");
+  $("#balance").textContent = money(balance);
+  $("#balance-transactions").innerHTML = transactions.data.length
+    ? transactions.data
+        .map(
+          (t) => `<tr>
+        <td>${date(t.createdAt)}</td>
+        <td><code>${escape(t.code)}</code></td>
+        <td>${escape(t.type)}${t.partnerId ? " · đối tác" : ""}</td>
+        <td>${t.bankAccount ? `${escape(t.bankAccount.bank.shortName)} ${escape(t.bankAccount.accountNumber)}` : ""}</td>
+        <td class="${Number(t.point) < 0 ? "bad" : "ok"}">${money(t.point)}</td>
+        <td>${money(t.balanceAfter)}</td>
+        <td>${escape(t.note)}</td>
       </tr>`,
-    )
-    .join("");
+        )
+        .join("")
+    : '<tr><td colspan="7" class="empty">Chưa có biến động point.</td></tr>';
 }
 
-async function loadBatches() {
-  const { data } = await call("GET", "/api/batch-orders?status=PENDING");
-  $("#batches").innerHTML = data
-    .map(
-      (b) => `<tr>
-        <td><code>${escape(b.code)}</code></td>
-        <td>${b.billCount}</td>
-        <td><strong>${money(b.amount)}</strong></td>
-        <td>${date(b.createdAt)}</td>
-        <td><div class="actions">
-          <button class="small" data-batch="${b.id}">Xem QR</button>
-          ${config.paymentSimulation ? `<button class="small" data-pay-batch="${b.id}">Giả lập đã thanh toán</button>` : ""}
-          <button class="small danger" data-cancel-batch="${b.id}">Huỷ gộp</button>
-        </div></td>
-      </tr>`,
-    )
-    .join("");
+let subscriptions = [];
+
+function subscriptionSettingsText(sub) {
+  if (sub.source === "FREE") return "";
+  if (sub.source === "GIFT") return sub.fallbackToFree ? "chuyển FREE khi hết hạn" : "không chuyển FREE";
+  const parts = [sub.autoRenew ? "tự gia hạn" : "không tự gia hạn"];
+  if (supportsOverage(sub)) {
+    parts.push(
+      sub.allowOverage
+        ? `vượt ngưỡng${sub.overagePointCap === null ? "" : `, trần ${money(sub.overagePointCap)}`}`
+        : "không vượt ngưỡng",
+    );
+  }
+  return parts.join(" · ");
+}
+
+async function loadSubscriptions() {
+  ({ data: subscriptions } = await call("GET", "/api/subscriptions"));
+  $("#subscriptions").innerHTML = subscriptions.length
+    ? subscriptions
+        .map((s) => {
+          const account = s.snapshotBankAccount
+            ? `${escape(s.snapshotBank?.shortName)} ${escape(s.snapshotBankAccount.accountNumber)}`
+            : `${escape(s.snapshotBank?.shortName ?? "")} · chưa gắn STK`;
+          const usage = s.usage
+            ? `${money(s.usage.count)}${s.usage.limit === null ? "" : `/${money(s.usage.limit)}`}${Number(s.usage.overagePointUsed) > 0 ? `<br><small>vượt ngưỡng ${pointText(s.usage.overagePointUsed)}</small>` : ""}`
+            : "—";
+          return `<tr>
+        <td>${escape(s.bankPlan?.name)}</td>
+        <td>${account}</td>
+        <td>${escape(SUBSCRIPTION_STATUS_LABEL[s.status] ?? s.status)}</td>
+        <td>${s.status === "PENDING" ? "Tính từ lúc kết nối" : `${date(s.startedAt)} → ${date(s.expiresAt)}`}</td>
+        <td>${usage}</td>
+        <td><small>${escape(subscriptionSettingsText(s))}</small></td>
+        <td>${s.status === "CANCELLED" || s.source === "FREE" ? "" : `<button class="small" data-settings="${s.id}">Cài đặt</button>`}</td>
+      </tr>`;
+        })
+        .join("")
+    : '<tr><td colspan="7" class="empty">Chưa mua gói nào.</td></tr>';
 }
 
 async function loadWebhooks() {
@@ -391,8 +466,8 @@ async function loadWebhooks() {
 
 const loaders = {
   accounts: loadAccounts,
-  bills: loadBills,
-  batches: loadBatches,
+  balance: loadBalance,
+  subscriptions: loadSubscriptions,
   sessions: loadSessions,
   transactions: loadTransactions,
   webhooks: loadWebhooks,
@@ -476,17 +551,9 @@ $("#expiry-filter").addEventListener("reset", () => {
   setTimeout(() => loadAccounts().catch((err) => log("Lỗi tải", err.message)));
 });
 
-function showBill(bill) {
-  const p = bill.payment;
-  $("#bill-detail").innerHTML = p
-    ? `<p>${bill.billCount ? `Bill gộp <code>${escape(bill.code)}</code> — ${bill.billCount} bill` : `Bill <code>${escape(bill.code)}</code> — ${bill.planMonths} tháng`}. Chuyển <strong>${money(p.amount)}đ</strong> tới ${escape(p.receiver?.bankName)} ${escape(p.receiver?.accountNumber)} (${escape(p.receiver?.accountName)}), nội dung <code>${escape(p.transferContent)}</code></p>${p.qrImageUrl ? `<img src="${escape(p.qrImageUrl)}" alt="VietQR">` : ""}`
-    : "<p>Bill không còn chờ thanh toán.</p>";
-  $("#bill-detail").scrollIntoView({ behavior: "smooth", block: "center" });
-}
-
 function reloadAll() {
   const fail = (err) => log("Lỗi tải", err.message);
-  for (const load of [loadBills, loadBatches, loadSessions]) load().catch(fail);
+  for (const load of [loadBalance, loadSubscriptions, loadSessions]) load().catch(fail);
   // Bảng giao dịch cần danh sách STK để hiện số tài khoản thay cho id.
   loadAccounts()
     .catch(fail)
@@ -502,17 +569,49 @@ document.addEventListener("click", async (event) => {
       bankCode: el.dataset.bank,
       accountNumber: el.dataset.accountNumber,
     };
-    if (el.dataset.createBill) {
-      const planId = await pickPlan(account, {
-        title: "Tạo bill gia hạn",
-        hint: "Gửi <code>POST /partner/bank-accounts/:id/bills</code> với <code>planId</code>. STK còn hạn thì trả xong hạn được cộng tiếp từ ngày hết hạn hiện tại. Đã có bill chờ cùng gói thì nhận lại bill đó; khác gói thì bill cũ tự huỷ.",
-        okText: "Tạo bill",
+    if (el.dataset.buy) {
+      const picked = await pickPlan({
+        account,
+        title: "Mua gói",
+        hint: "Gửi <code>POST /partner/subscriptions</code> với <code>bankAccountId</code> và <code>planId</code>: trừ point của chủ đối tác, gói chạy ngay. STK đang có gói còn hạn thì gói mới bắt đầu khi gói đó hết hạn, và gói đang chạy tắt tự gia hạn.",
       });
-      if (!planId) return;
-      const bill = await call("POST", `/api/bank-accounts/${el.dataset.createBill}/bills`, { planId });
-      log("Đã tạo bill", { code: bill.code, amount: bill.amount, planMonths: bill.planMonths });
+      if (!picked) return;
+      const sub = await call("POST", "/api/subscriptions", { planId: picked.planId, bankAccountId: el.dataset.buy });
+      log("Đã mua gói", { id: sub.id, status: sub.status, expiresAt: sub.expiresAt });
       reloadAll();
-      showBill(bill);
+    }
+    if (el.dataset.prepurchase) {
+      const picked = await pickPlan({
+        title: "Mua trước theo email",
+        hint: "Gửi <code>POST /partner/subscriptions</code> với <code>email</code> và <code>planId</code> (không có <code>bankAccountId</code>): gói ở trạng thái <code>PENDING</code>, chưa tính hạn, tự dùng khi user kết nối STK cùng ngân hàng.",
+      });
+      if (!picked) return;
+      const sub = await call("POST", "/api/subscriptions", { planId: picked.planId, email: picked.email });
+      log("Đã mua trước", { id: sub.id, status: sub.status });
+      reloadAll();
+    }
+    if (el.dataset.accountSettings) {
+      const a = shownAccounts.find((x) => x.id === el.dataset.accountSettings);
+      if (!a) return;
+      const label = `${a.bank.code} ${a.accountNumber}`;
+      // Dòng STK chỉ có id/source/status/expiresAt; cài đặt hiện tại lấy từ GET /partner/subscriptions.
+      const id = a.subscription.id;
+      if (!subscriptions.some((s) => s.id === id)) await loadSubscriptions();
+      const sub = subscriptions.find((s) => s.id === id);
+      if (!sub) throw new Error("Gói này do user tự mua, đối tác không sửa được cài đặt");
+      const input = await askSettings(sub, sub.source === "GIFT" ? `Quà · ${label}` : `${sub.bankPlan?.name ?? ""} · ${label}`);
+      if (!input) return;
+      await call("PATCH", `/api/subscriptions/${sub.id}`, input);
+      log("Đã lưu cài đặt gói", { id: sub.id, ...input });
+      loadSubscriptions().catch((err) => log("Lỗi tải", err.message));
+    }
+    if (el.dataset.settings) {
+      const sub = subscriptions.find((s) => s.id === el.dataset.settings);
+      const input = sub && (await askSettings(sub, sub.bankPlan?.name ?? ""));
+      if (!input) return;
+      await call("PATCH", `/api/subscriptions/${sub.id}`, input);
+      log("Đã lưu cài đặt gói", { id: sub.id, ...input });
+      loadSubscriptions().catch((err) => log("Lỗi tải", err.message));
     }
     if (el.dataset.simulate) {
       const input = await askSimulation(account);
@@ -529,35 +628,6 @@ document.addEventListener("click", async (event) => {
     }
     if (el.dataset.checkSession) {
       await checkSession(el.dataset.checkSession);
-    }
-    if (el.dataset.bill) {
-      showBill(await call("GET", `/api/bills/${el.dataset.bill}`));
-    }
-    if (el.dataset.merge) {
-      const billIds = [...document.querySelectorAll("[data-select-bill]:checked")].map((c) => c.dataset.selectBill);
-      if (billIds.length < 2) throw new Error("Chọn ít nhất 2 bill để gộp");
-      const batch = await call("POST", "/api/batch-orders", { billIds });
-      log("Đã gộp bill", { code: batch.code, billCount: batch.billCount, amount: batch.amount });
-      reloadAll();
-      showBill(batch);
-    }
-    if (el.dataset.batch) {
-      showBill(await call("GET", `/api/batch-orders/${el.dataset.batch}`));
-    }
-    if (el.dataset.payBatch) {
-      await call("POST", `/api/batch-orders/${el.dataset.payBatch}/simulate-payment`);
-      log("Đã giả lập thanh toán bill gộp", el.dataset.payBatch);
-      reloadAll();
-    }
-    if (el.dataset.cancelBatch) {
-      await call("DELETE", `/api/batch-orders/${el.dataset.cancelBatch}`);
-      log("Đã huỷ bill gộp", el.dataset.cancelBatch);
-      reloadAll();
-    }
-    if (el.dataset.pay) {
-      await call("POST", `/api/bills/${el.dataset.pay}/simulate-payment`);
-      log("Đã giả lập thanh toán", el.dataset.pay);
-      reloadAll();
     }
   } catch (err) {
     log("Lỗi", err.message);

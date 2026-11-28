@@ -36,6 +36,7 @@ section { background: #fff; border: 1px solid var(--line); border-radius: 10px; 
 section.wide { grid-column: 1 / -1; overflow-x: auto; }
 h2 { margin: 0 0 12px; font-size: 16px; display: flex; gap: 8px; align-items: center; }
 label { display: block; margin-bottom: 8px; }
+label[hidden] { display: none; }
 label input, label select { display: block; width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
 label.inline input, label.inline select { display: inline; width: auto; vertical-align: middle; }
 button { padding: 8px 14px; border: 0; border-radius: 6px; background: var(--brand); color: #fff; font: inherit; cursor: pointer; }

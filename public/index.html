@@ -20,7 +20,7 @@
       <button type="button" role="tab" data-tab="connect">Kết nối</button>
       <button type="button" role="tab" data-tab="accounts">Tài khoản ngân hàng</button>
       <button type="button" role="tab" data-tab="transactions">Giao dịch</button>
-      <button type="button" role="tab" data-tab="billing">Thanh toán</button>
+      <button type="button" role="tab" data-tab="billing">Ví &amp; gói</button>
       <button type="button" role="tab" data-tab="webhooks">Webhook</button>
     </nav>
 
@@ -32,7 +32,7 @@
             <label>Email người dùng <input name="email" type="email" required value="khach@example.com" /></label>
             <label>Tên <input name="name" value="Nguyen Van A" /></label>
             <label>SĐT <input name="phone" value="0912345678" /></label>
-            <p class="hint">Người dùng chọn ngân hàng và loại tài khoản ngay trong widget. Kết nối không tạo bill: STK không được dùng thử thì tạo bill gia hạn ở tab Tài khoản ngân hàng.</p>
+            <p class="hint">Người dùng chọn ngân hàng và loại tài khoản ngay trong widget. Kết nối không trừ point: GPMPay tự gắn quà (nếu user còn quyền nhận) hoặc gói đã mua trước; không có thì STK vẫn kết nối, mua gói sau ở tab Tài khoản ngân hàng.</p>
             <label class="inline"><input type="checkbox" name="autoWebhook" checked /> Tạo webhook tự động về <code id="webhook-url"></code></label>
             <button type="submit">Kết nối ngân hàng</button>
           </form>
@@ -145,11 +145,11 @@
             <label class="inline">Hết hạn trước hoặc trong ngày <input type="date" name="expiresBefore" /></label>
             <button type="submit" class="small">Lọc</button>
             <button type="reset" class="small">Bỏ lọc</button>
-            <span class="hint">Gửi <code>GET /partner/bank-accounts?expiresBefore=…</code> — gồm cả STK đã hết hạn, sắp theo hạn, để chủ động tạo bill gia hạn.</span>
+            <span class="hint">Gửi <code>GET /partner/bank-accounts?expiresBefore=…</code> — gồm cả STK đã hết hạn, sắp theo hạn, để chủ động mua gói.</span>
           </form>
           <table>
             <thead>
-              <tr><th>Email</th><th>STK</th><th>Nền tảng</th><th>Trạng thái</th><th>Hạn</th><th></th></tr>
+              <tr><th>Email</th><th>STK</th><th>Nền tảng</th><th>Trạng thái</th><th>Gói</th><th>Hạn</th><th></th></tr>
             </thead>
             <tbody id="accounts"></tbody>
           </table>
@@ -157,28 +157,33 @@
       </div>
 
       <div class="panel" id="tab-billing" role="tabpanel" hidden>
-        <section class="wide">
-          <h2>
-            Bill đang chờ <button class="small" data-reload="bills">Tải lại</button>
-            <button class="small" data-merge="1">Gộp bill đã chọn</button>
-          </h2>
-          <p class="hint">Tick các bill rồi bấm "Gộp bill đã chọn" để chuyển khoản một lần (<code>POST /partner/batch-orders</code>).</p>
-          <table>
-            <thead>
-              <tr><th></th><th>Mã</th><th>STK</th><th>Giá gói</th><th>Giảm</th><th>Phải trả</th><th>Gói</th><th></th></tr>
-            </thead>
-            <tbody id="bills"></tbody>
-          </table>
-          <div id="bill-detail"></div>
+        <section>
+          <h2>Số dư <button class="small" data-reload="balance">Tải lại</button></h2>
+          <p class="balance"><strong id="balance">—</strong> point</p>
+          <p class="hint">Số dư của tài khoản chủ đối tác (<code>GET /partner/balance</code>). Mua gói, gia hạn tự động và vượt ngưỡng của gói đối tác mua đều trừ vào số dư này. Nạp point: đăng nhập GPMPay bằng tài khoản chủ đối tác, vào trang Ví.</p>
         </section>
 
         <section class="wide">
-          <h2>Bill gộp đang chờ <button class="small" data-reload="batches">Tải lại</button></h2>
+          <h2>
+            Gói đã mua <button class="small" data-reload="subscriptions">Tải lại</button>
+            <button class="small" data-prepurchase="1">Mua trước theo email</button>
+          </h2>
+          <p class="hint"><code>GET /partner/subscriptions</code>: gói đối tác đã mua, gói quà và gói FREE của user được quản lý (gói FREE chỉ xem, không có cài đặt). Gói mua trước (chưa gắn STK) ở trạng thái <code>PENDING</code>, tự kích hoạt khi user kết nối STK cùng ngân hàng.</p>
           <table>
             <thead>
-              <tr><th>Mã</th><th>Số bill</th><th>Phải trả</th><th>Tạo lúc</th><th></th></tr>
+              <tr><th>Gói</th><th>STK</th><th>Trạng thái</th><th>Hạn</th><th>Lượt tháng này</th><th>Cài đặt</th><th></th></tr>
             </thead>
-            <tbody id="batches"></tbody>
+            <tbody id="subscriptions"></tbody>
+          </table>
+        </section>
+
+        <section class="wide">
+          <h2>Lịch sử point <button class="small" data-reload="balance">Tải lại</button></h2>
+          <table>
+            <thead>
+              <tr><th>Thời gian</th><th>Mã</th><th>Loại</th><th>STK</th><th>Point</th><th>Số dư sau</th><th>Ghi chú</th></tr>
+            </thead>
+            <tbody id="balance-transactions"></tbody>
           </table>
         </section>
       </div>
@@ -195,10 +200,35 @@
       <form method="dialog">
         <h2><span id="plan-dialog-title"></span> <small id="plan-dialog-account"></small></h2>
         <p class="hint" id="plan-dialog-hint"></p>
+        <label id="plan-dialog-email" hidden>Email user được quản lý <input name="email" type="email" /></label>
         <div id="plan-dialog-picker" class="choices"></div>
         <div class="dialog-actions">
           <button value="cancel" class="secondary" formnovalidate>Huỷ</button>
           <button value="save" id="plan-dialog-ok"></button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="settings-dialog">
+      <form method="dialog">
+        <h2>Cài đặt gói <small id="settings-dialog-plan"></small></h2>
+        <p class="hint">Gửi <code>PATCH /partner/subscriptions/:id</code>.</p>
+        <div id="settings-renew">
+          <label class="inline"><input type="checkbox" name="autoRenew" /> Tự động gia hạn (trước hạn 1 ngày)</label>
+          <p class="hint">Gia hạn tự động và vượt ngưỡng trừ point của chủ đối tác.</p>
+        </div>
+        <div id="settings-overage">
+          <label class="inline"><input type="checkbox" name="allowOverage" /> Cho phép vượt ngưỡng</label>
+          <p class="hint" id="settings-overage-hint"></p>
+          <label>Trần point vượt ngưỡng mỗi tháng <input name="overagePointCap" type="number" min="0" step="1" placeholder="Để trống = không giới hạn" /></label>
+        </div>
+        <div id="settings-gift">
+          <label class="inline"><input type="checkbox" name="fallbackToFree" /> Chuyển sang gói FREE khi quà hết hạn</label>
+          <p class="hint">Quà hết hạn <strong id="settings-gift-expires"></strong>. GPMPay tự đăng ký FREE cho STK này (bỏ qua nếu STK đang có gói khác chạy); ngân hàng phải có gói FREE, nếu không API trả 400. Quà tự nhận qua widget mặc định tắt.</p>
+        </div>
+        <div class="dialog-actions">
+          <button value="cancel" class="secondary" formnovalidate>Huỷ</button>
+          <button value="save">Lưu</button>
         </div>
       </form>
     </dialog>

@@ -18,7 +18,6 @@ const RESOURCE_LINKS = [
   .filter(([, , url]) => /^https?:\/\//i.test(url?.trim() || ""))
   .map(([key, label, url]) => ({ key, label, url: url.trim() }));
 const TRANSACTION_FILTERS = ["bankAccountId", "transferType", "source", "startDate", "endDate"];
-
 const webhooks = [];
 // Đối tác thật lưu sessionId cùng mã khách/quán của mình trong DB để biết STK kết nối xong thuộc về ai.
 const sessions = [];
@@ -144,12 +143,6 @@ app.get(
   ),
 );
 app.post(
-  "/api/bank-accounts/:id/bills",
-  route(({ params, body }) =>
-    partnerApi("POST", `/bank-accounts/${params.id}/bills`, { planId: body.planId }),
-  ),
-);
-app.post(
   "/api/bank-accounts/:id/simulate-transaction",
   route(({ params, body }) =>
     partnerApi("POST", "/simulator/transactions", {
@@ -160,28 +153,28 @@ app.post(
     }),
   ),
 );
-app.get(
-  "/api/bills",
-  route(({ query }) => partnerApi("GET", `/bills?status=${query.status || "PENDING"}&limit=50`)),
-);
-app.get("/api/bills/:id", route(({ params }) => partnerApi("GET", `/bills/${params.id}`)));
+app.get("/api/balance", route(() => partnerApi("GET", "/balance?limit=20&includeBankAccount=true")));
 app.post(
-  "/api/bills/:id/simulate-payment",
-  route(({ params }) => partnerApi("POST", `/bills/${params.id}/simulate-payment`)),
+  "/api/subscriptions",
+  route(({ body }) =>
+    partnerApi("POST", "/subscriptions", {
+      planId: body.planId,
+      bankAccountId: body.bankAccountId || undefined,
+      email: body.email || undefined,
+    }),
+  ),
 );
-app.get(
-  "/api/batch-orders",
-  route(({ query }) => partnerApi("GET", `/batch-orders?status=${query.status || "PENDING"}&limit=50`)),
-);
-app.post(
-  "/api/batch-orders",
-  route(({ body }) => partnerApi("POST", "/batch-orders", { billIds: body.billIds })),
-);
-app.get("/api/batch-orders/:id", route(({ params }) => partnerApi("GET", `/batch-orders/${params.id}`)));
-app.delete("/api/batch-orders/:id", route(({ params }) => partnerApi("DELETE", `/batch-orders/${params.id}`)));
-app.post(
-  "/api/batch-orders/:id/simulate-payment",
-  route(({ params }) => partnerApi("POST", `/batch-orders/${params.id}/simulate-payment`)),
+app.get("/api/subscriptions", route(() => partnerApi("GET", "/subscriptions?limit=50")));
+app.patch(
+  "/api/subscriptions/:id",
+  route(({ params, body }) =>
+    partnerApi("PATCH", `/subscriptions/${params.id}`, {
+      autoRenew: body.autoRenew,
+      allowOverage: body.allowOverage,
+      overagePointCap: body.overagePointCap,
+      fallbackToFree: body.fallbackToFree,
+    }),
+  ),
 );
 app.get("/api/webhooks", (_req, res) => res.json(webhooks));
 
