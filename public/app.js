@@ -268,6 +268,7 @@ let activeOption = 0;
 function fillTransactionAccounts(data) {
   accounts = data;
   renderAccountCombo();
+  renderQuickAccounts();
 }
 
 const accountText = (a) =>
@@ -464,6 +465,90 @@ async function loadWebhooks() {
     .join("");
 }
 
+// ---- Tab Demo nhanh: trang quản trị mô phỏng của đối tác, widget thật nhúng vào khung ----
+
+function quickLog(name, data) {
+  log(name, data);
+  const li = document.createElement("li");
+  li.textContent = `${new Date().toLocaleTimeString("vi-VN")} ${name} ${data === undefined ? "" : JSON.stringify(data)}`;
+  $("#quick-log").prepend(li);
+}
+
+function quickStep(step) {
+  for (const li of document.querySelectorAll("#quick-steps [data-step]")) {
+    const n = Number(li.dataset.step);
+    li.classList.toggle("active", n === step);
+    li.classList.toggle("done", n < step);
+  }
+  $("#quick-list").hidden = step !== 1;
+  $("#quick-widget-page").hidden = step !== 2;
+  $("#quick-done").hidden = step !== 3;
+  if (step !== 2) $("#quick-widget").innerHTML = "";
+}
+
+function renderQuickAccounts() {
+  const rows = accounts.filter((a) => !a.deletedAt);
+  $("#quick-accounts").innerHTML = rows.length
+    ? rows
+        .map(
+          (a, i) => `<tr>
+        <td>${i + 1}</td>
+        <td>${escape(a.bank.shortName)}</td>
+        <td><strong>${escape(a.accountNumber)}</strong></td>
+        <td>${escape(a.ownerName)}</td>
+        <td>${escape(a.user.email)}</td>
+        <td>${escape(subscriptionText(a.subscription))}</td>
+        <td>${a.active ? `<span class="ok">${escape(a.status)}</span>` : `<span class="bad">${escape(a.status)}</span>`}</td>
+      </tr>`,
+        )
+        .join("")
+    : '<tr><td colspan="7" class="empty">Chưa có tài khoản ngân hàng liên kết. Bấm "+ Thêm mới" để bắt đầu.</td></tr>';
+}
+
+async function quickFinish(sessionId) {
+  quickStep(3);
+  $("#quick-done-account").textContent = "";
+  reloadAll();
+  await checkSession(sessionId);
+  const account = sessionResults.get(sessionId)?.bankAccount;
+  if (account) {
+    $("#quick-done-account").innerHTML = `<strong>${escape(account.bank.shortName ?? account.bank.code)} · ${escape(account.accountNumber)}</strong><br>${escape(account.ownerName ?? "")}`;
+  }
+}
+
+$("#quick-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const email = new FormData(event.target).get("email");
+  try {
+    const { linkToken, sessionId } = await call("POST", "/api/connect", { email, autoWebhook: true });
+    quickLog("POST /partner/connect-sessions", { sessionId });
+    loadSessions().catch((err) => log("Lỗi tải", err.message));
+    quickStep(2);
+    let finished = false;
+    window.GPMPayConnect.open({
+      token: linkToken,
+      container: "#quick-widget",
+      onSuccess: (result) => {
+        finished = true;
+        quickLog("onSuccess", result);
+        quickFinish(sessionId);
+      },
+      onExit: (exit) => {
+        quickLog("onExit", exit);
+        if (!finished) quickStep(1);
+        checkSession(sessionId);
+      },
+      onEvent: (name, data) => quickLog(`onEvent:${name}`, data),
+    });
+  } catch (err) {
+    quickLog("Lỗi tạo phiên", err.message);
+    alert(err.message);
+  }
+});
+$("#quick-cancel").addEventListener("click", () => quickStep(1));
+$("#quick-finish").addEventListener("click", () => quickStep(1));
+quickStep(1);
+
 const loaders = {
   accounts: loadAccounts,
   balance: loadBalance,
@@ -488,7 +573,7 @@ function showTab(name) {
 for (const button of document.querySelectorAll("[data-tab]")) {
   button.addEventListener("click", () => showTab(button.dataset.tab));
 }
-showTab(document.querySelector(`[data-tab="${location.hash.slice(1)}"]`) ? location.hash.slice(1) : "connect");
+showTab(document.querySelector(`[data-tab="${location.hash.slice(1)}"]`) ? location.hash.slice(1) : "quick");
 
 $("#transaction-filter").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -638,6 +723,7 @@ document.addEventListener("click", async (event) => {
 (async () => {
   config = await call("GET", "/api/config");
   $("#webhook-url").textContent = `${config.publicUrl}/webhook`;
+  $("#quick-url").textContent = `${config.publicUrl.replace(/^https?:\/\//, "")}/admin/lien-ket-ngan-hang`;
   const links = config.links || [];
   $("#resource-links").hidden = !links.length;
   $("#resource-links").innerHTML = links

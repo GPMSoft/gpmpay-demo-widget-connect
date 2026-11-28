@@ -17,6 +17,7 @@
     </header>
 
     <nav class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="quick">Demo nhanh</button>
       <button type="button" role="tab" data-tab="connect">Kết nối</button>
       <button type="button" role="tab" data-tab="accounts">Tài khoản ngân hàng</button>
       <button type="button" role="tab" data-tab="transactions">Giao dịch</button>
@@ -25,7 +26,73 @@
     </nav>
 
     <main>
-      <div class="panel" id="tab-connect" role="tabpanel">
+      <div class="panel" id="tab-quick" role="tabpanel" hidden>
+        <section class="wide quick">
+          <ol class="stepper" id="quick-steps">
+            <li data-step="1"><span>1</span> Website đối tác</li>
+            <li data-step="2"><span>2</span> Chọn ngân hàng &amp; liên kết</li>
+            <li data-step="3"><span>3</span> Liên kết thành công</li>
+          </ol>
+
+          <div class="browser">
+            <div class="browser-bar">
+              <i></i><i></i><i></i>
+              <span class="browser-url" id="quick-url">abc.vn/admin/lien-ket-ngan-hang</span>
+            </div>
+            <div class="browser-body">
+              <div class="mock-app">
+                <strong>Phần mềm bán hàng ABC</strong>
+                <span>Quản trị</span>
+              </div>
+
+              <div class="mock-page" id="quick-list">
+                <div class="mock-title">
+                  <div>
+                    <h3>Liên kết ngân hàng</h3>
+                    <p class="hint">Quản lý tài khoản ngân hàng nhận thông báo giao dịch qua GPMPay</p>
+                  </div>
+                  <form id="quick-form" class="mock-actions">
+                    <input name="email" type="email" required value="khach@example.com" aria-label="Email người dùng" />
+                    <button type="submit">+ Thêm mới</button>
+                  </form>
+                </div>
+                <div class="table-scroll">
+                  <table>
+                    <thead>
+                      <tr><th>#</th><th>Ngân hàng</th><th>Số tài khoản</th><th>Chủ tài khoản</th><th>Email</th><th>Gói</th><th>Trạng thái</th></tr>
+                    </thead>
+                    <tbody id="quick-accounts"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="mock-page" id="quick-widget-page" hidden>
+                <div class="mock-title">
+                  <h3>Thêm tài khoản ngân hàng</h3>
+                  <button type="button" class="secondary" id="quick-cancel">Quay lại</button>
+                </div>
+                <div id="quick-widget"></div>
+              </div>
+
+              <div class="mock-page quick-done" id="quick-done" hidden>
+                <div class="done-icon">✓</div>
+                <h3>Liên kết thành công</h3>
+                <p id="quick-done-account"></p>
+                <p class="hint">Tài khoản ngân hàng đã được liên kết và sẵn sàng nhận thông báo giao dịch.</p>
+                <button type="button" id="quick-finish">Hoàn thành</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="wide">
+          <h2>Phía sau</h2>
+          <p class="hint">Bấm <strong>+ Thêm mới</strong>: server đối tác gọi <code>POST /partner/connect-sessions</code> (kèm webhook tự động) lấy <code>linkToken</code>, trang gọi <code>GPMPayConnect.open({ token, container })</code> để nhúng widget. Xong thì <code>onSuccess</code> trả STK, server tra lại <code>GET /partner/connect-sessions/:id</code>. Chi tiết và tuỳ chọn khác ở các tab còn lại.</p>
+          <ol id="quick-log" class="log"></ol>
+        </section>
+      </div>
+
+      <div class="panel" id="tab-connect" role="tabpanel" hidden>
         <section>
           <h2>Kết nối ngân hàng</h2>
           <form id="connect-form">

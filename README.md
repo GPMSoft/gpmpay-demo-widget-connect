@@ -92,8 +92,13 @@ npm run dev            # http://localhost:4000
 
 ## Trang demo có gì
 
-Trang chia 5 tab (tab đang mở được nhớ trên URL, ví dụ `#billing`):
+Trang chia 6 tab (tab đang mở được nhớ trên URL, ví dụ `#billing`; mặc định mở **Demo nhanh**):
 
+0. **Demo nhanh**: xem nhanh luồng liên kết như người dùng cuối thấy. Khung trình duyệt mô phỏng trang
+   quản trị "Liên kết ngân hàng" của đối tác, thanh 3 bước (Website đối tác → Chọn ngân hàng & liên kết →
+   Liên kết thành công). Bấm **+ Thêm mới** tạo phiên thật (kèm webhook tự động) và nhúng widget thật vào khung
+   (`container`); xong hiện màn "Liên kết thành công" với STK tra từ `GET /partner/connect-sessions/:id`.
+   Bảng trong khung là các STK đã kết nối; khối **Phía sau** ghi các API/callback đã chạy.
 1. **Kết nối**
    - Nhập email/tên/SĐT → server tạo phiên (`POST /partner/connect-sessions`) → mở widget. Trong widget người dùng chọn
      ngân hàng và loại tài khoản (cá nhân / hộ kinh doanh / doanh nghiệp), nhập thông tin rồi xác thực OTP.

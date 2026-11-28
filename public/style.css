@@ -89,3 +89,30 @@ dialog h2 small { color: var(--muted); font-weight: normal; }
 .combo-list .empty { padding-left: 12px; cursor: default; }
 section.wide.has-combo { overflow: visible; }
 .table-scroll { overflow-x: auto; }
+/* Tab Demo nhanh: mô phỏng trang quản trị của đối tác, widget thật nhúng bên trong. */
+#tab-quick { grid-template-columns: minmax(0, 1fr); }
+.stepper { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 16px; padding: 0; list-style: none; }
+.stepper li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; }
+.stepper li span { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; border: 2px solid var(--line); font-size: 13px; }
+.stepper li.active { color: var(--brand); }
+.stepper li.active span { border-color: var(--brand); background: var(--brand); color: #fff; }
+.stepper li.done { color: var(--ink); }
+.stepper li.done span { border-color: var(--brand); color: var(--brand); }
+.browser { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; box-shadow: 0 6px 20px rgb(15 23 42 / 0.08); }
+.browser-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: #f1f5f9; border-bottom: 1px solid var(--line); }
+.browser-bar i { width: 10px; height: 10px; border-radius: 999px; background: #cbd5e1; }
+.browser-url { flex: 1; min-width: 0; margin-left: 8px; padding: 2px 10px; border-radius: 6px; background: #fff; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-body { min-height: 420px; background: var(--bg); }
+.mock-app { display: flex; gap: 12px; align-items: baseline; padding: 10px 16px; background: var(--ink); color: #fff; }
+.mock-app span { color: #94a3b8; font-size: 13px; }
+.mock-page { margin: 16px; padding: 16px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.mock-page[hidden] { display: none; }
+.mock-title { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.mock-title h3 { margin: 0; font-size: 18px; }
+.mock-title p { margin: 2px 0 0; }
+.mock-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mock-actions input { min-width: 0; width: 220px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+#quick-widget { max-width: 480px; margin: 0 auto; }
+.quick-done { text-align: center; padding: 40px 16px; }
+.quick-done h3 { margin: 8px 0; font-size: 20px; }
+.done-icon { display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 999px; background: #dcfce7; color: #15803d; font-size: 28px; font-weight: 700; }
