@@ -112,6 +112,9 @@ Trang chia 6 tab (tab đang mở được nhớ trên URL, ví dụ `#billing`; 
      mỗi `onSuccess` / `onExit`.
    - **Ngân hàng hỗ trợ** (`GET /partner/banks`): kèm mã `bin` để tự dựng VietQR và danh sách gói (giá bằng point).
 2. **Tài khoản ngân hàng** (`GET /partner/bank-accounts`)
+   - Cột **STK / VA nhận tiền**: STK chính và các VA (`vaAccounts`), số nào nhận được biến động thì có
+     nhãn **Nhận tiền**. `vaRequired = true` (OCB, BIDV không có gói H2H…) nghĩa là ngân hàng chỉ báo
+     biến động của VA: hiển thị và tạo VietQR bằng số VA, không dùng STK chính.
    - Cột **Gói**: nguồn (mua / quà / FREE) và trạng thái gói hiện tại của STK, từ trường `subscription`.
    - Lọc **"Hết hạn trước hoặc trong ngày"** (`expiresBefore`): STK sắp hết hạn tới ngày chọn, kể cả STK đã hết hạn, sắp theo hạn — để chủ động mua gói.
    - Mỗi STK: **mua gói** (hộp chọn gói của đúng ngân hàng STK, gửi `planId` +
@@ -122,7 +125,8 @@ Trang chia 6 tab (tab đang mở được nhớ trên URL, ví dụ `#billing`; 
      chỉ có ô **Chuyển sang gói FREE khi quà hết hạn** (`fallbackToFree`).
      Quà tự nhận qua widget mặc định tắt; ngân hàng phải có gói FREE.
    - Khi bật `PAYMENT_SIMULATION`: nút **Giả lập giao dịch** cho từng STK (`POST
-     /partner/simulator/transactions`) — chọn chiều, số tiền, nội dung; giao dịch
+     /partner/simulator/transactions`) — chọn STK chính hoặc VA (bắt buộc VA khi
+     `vaRequired = true`), chiều, số tiền, nội dung; giao dịch
      mang `source: SIMULATED` và bắn webhook như giao dịch thật.
 3. **Giao dịch** (`GET /partner/transactions`): lọc nhiều STK cùng lúc
    (`bankAccountId=id1,id2`, tối đa 100), chiều tiền (`transferType=in|out`), nguồn

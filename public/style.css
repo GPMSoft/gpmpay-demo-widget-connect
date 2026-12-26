@@ -116,3 +116,7 @@ section.wide.has-combo { overflow: visible; }
 .quick-done { text-align: center; padding: 40px 16px; }
 .quick-done h3 { margin: 8px 0; font-size: 20px; }
 .done-icon { display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 999px; background: #dcfce7; color: #15803d; font-size: 28px; font-weight: 700; }
+.receivers { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.receivers .muted { color: var(--muted); }
+.tag { display: inline-block; padding: 0 6px; border-radius: 4px; background: #e2e8f0; color: var(--ink); font-size: 12px; white-space: nowrap; }
+.tag.receive { background: #ccfbf1; color: var(--brand); font-weight: 600; }

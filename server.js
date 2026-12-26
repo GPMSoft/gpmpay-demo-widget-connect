@@ -147,6 +147,7 @@ app.post(
   route(({ params, body }) =>
     partnerApi("POST", "/simulator/transactions", {
       bankAccountId: params.id,
+      vaAccountNumber: body.vaAccountNumber || undefined,
       type: body.type,
       amount: Number(body.amount),
       transferContent: body.transferContent,

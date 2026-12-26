@@ -136,7 +136,28 @@ function askSettings(sub, title) {
 
 function askSimulation(account) {
   const dialog = $("#simulate-dialog");
-  $("#simulate-dialog-account").textContent = `${account.bankCode} ${account.accountNumber}`;
+  const { type, vaAccountNumber } = dialog.querySelector("form").elements;
+  const vas = activeVas(account);
+  $("#simulate-dialog-account").textContent = `${account.bank.code} ${account.accountNumber}`;
+  vaAccountNumber.innerHTML = [
+    ...(account.vaRequired ? [] : [`<option value="">STK chính ${escape(account.accountNumber)}</option>`]),
+    ...vas.map((va) => `<option value="${escape(va.accountNumber)}">VA ${escape(va.accountNumber)}</option>`),
+  ].join("");
+  $("#simulate-dialog-va").hidden = !vas.length;
+  $("#simulate-dialog-va-hint").textContent = !account.vaRequired
+    ? ""
+    : vas.length
+      ? "Ngân hàng chỉ báo biến động của VA, không báo của STK chính nên phải chọn VA."
+      : "STK này chỉ nhận biến động qua VA nhưng chưa có VA nào đang hoạt động, chưa giả lập được.";
+  $("#simulate-dialog-ok").disabled = account.vaRequired && !vas.length;
+  // VA chỉ ghi nhận tiền vào.
+  const syncType = () => {
+    const incomingOnly = account.vaRequired || !!vaAccountNumber.value;
+    type.querySelector('[value="OUT"]').disabled = incomingOnly;
+    if (incomingOnly) type.value = "IN";
+  };
+  vaAccountNumber.onchange = syncType;
+  syncType();
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) => {
@@ -146,7 +167,7 @@ function askSimulation(account) {
         const form = new FormData(dialog.querySelector("form"));
         resolve(
           dialog.returnValue === "save"
-            ? { type: form.get("type"), amount: form.get("amount"), transferContent: form.get("transferContent") }
+            ? { vaAccountNumber: form.get("vaAccountNumber"), type: form.get("type"), amount: form.get("amount"), transferContent: form.get("transferContent") }
             : null,
         );
       },
@@ -229,6 +250,29 @@ const subscriptionText = (sub) =>
 const accountData = (a) =>
   `data-bank="${escape(a.bank.code)}" data-account-number="${escape(a.accountNumber)}"`;
 
+const activeVas = (a) => (a.vaAccounts ?? []).filter((va) => va.status === "ACTIVE");
+
+const VA_STATUS_LABEL = { DEACTIVE: "Tạm tắt", PENDING: "Chờ kích hoạt" };
+
+/** STK chính kèm các VA; số nào ngân hàng báo biến động thì gắn nhãn "Nhận tiền". */
+function receiversCell(a) {
+  if (a.deletedAt) return `<ul class="receivers"><li class="muted">${escape(a.accountNumber)}</li></ul>`;
+  const receive = '<span class="tag receive">Nhận tiền</span>';
+  const vas = (a.vaAccounts ?? []).map((va) =>
+    va.status === "ACTIVE"
+      ? `<li><strong>${escape(va.accountNumber)}</strong> <span class="tag">VA</span> ${receive}</li>`
+      : `<li class="muted">${escape(va.accountNumber)} <span class="tag">VA</span> ${escape(VA_STATUS_LABEL[va.status] ?? va.status)}</li>`,
+  );
+  const main = a.vaRequired
+    ? `<li class="muted">${escape(a.accountNumber)} <span class="tag">STK chính</span> Không báo biến động</li>`
+    : `<li><strong>${escape(a.accountNumber)}</strong> <span class="tag">STK chính</span> ${receive}</li>`;
+  const missing =
+    a.vaRequired && !activeVas(a).length
+      ? '<li class="bad">Cần có VA đang hoạt động để nhận biến động</li>'
+      : "";
+  return `<ul class="receivers">${a.vaRequired ? vas.join("") + main : main + vas.join("")}${missing}</ul>`;
+}
+
 let shownAccounts = [];
 
 async function loadAccounts() {
@@ -242,7 +286,7 @@ async function loadAccounts() {
     .map(
       (a) => `<tr>
         <td>${escape(a.user.email)}</td>
-        <td>${escape(a.bank.shortName)} ${escape(a.accountNumber)}<br><small>${escape(a.ownerName)}</small></td>
+        <td>${escape(a.bank.shortName)} · <small>${escape(a.ownerName)}</small>${receiversCell(a)}</td>
         <td>${escape(a.platform?.name ?? "—")}</td>
         <td>${a.deletedAt ? "Đã huỷ" : escape(a.status)}</td>
         <td>${a.active ? `<span class="ok">${escape(subscriptionText(a.subscription))}</span>` : `<span class="bad">${escape(a.subscription ? subscriptionText(a.subscription) : "Chưa có gói")}</span>`}</td>
@@ -253,7 +297,7 @@ async function loadAccounts() {
             : `<div class="actions">
                 <button class="small" data-buy="${a.id}" ${accountData(a)}>Mua gói</button>
                 ${a.subscription && a.subscription.status !== "CANCELLED" && a.subscription.source !== "FREE" ? `<button class="small" data-account-settings="${a.id}">Cài đặt gói</button>` : ""}
-                ${config.paymentSimulation ? `<button class="small" data-simulate="${a.id}" ${accountData(a)}>Giả lập giao dịch</button>` : ""}
+                ${config.paymentSimulation ? `<button class="small" data-simulate="${a.id}">Giả lập giao dịch</button>` : ""}
                 <button class="small danger" data-disconnect="${a.id}">Huỷ kết nối</button>
               </div>`
         }</td>
@@ -272,7 +316,7 @@ function fillTransactionAccounts(data) {
 }
 
 const accountText = (a) =>
-  `${a.bank.code} ${a.bank.shortName} ${a.accountNumber} ${a.ownerName} ${a.user.email}`.toLowerCase();
+  `${a.bank.code} ${a.bank.shortName} ${a.accountNumber} ${(a.vaAccounts ?? []).map((va) => va.accountNumber).join(" ")} ${a.ownerName} ${a.user.email}`.toLowerCase();
 
 function filteredAccounts() {
   const words = $("#account-search").value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -336,7 +380,7 @@ async function loadTransactions() {
         .map(
           (t) => `<tr>
         <td>${date(t.transactionTime)}</td>
-        <td>${escape(accountLabel(t.bankAccountId))}</td>
+        <td>${escape(accountLabel(t.bankAccountId))}${t.vaAccountNumber ? `<br><small>VA ${escape(t.vaAccountNumber)}</small>` : ""}</td>
         <td>${t.type === "IN" ? '<span class="ok">vào</span>' : '<span class="bad">ra</span>'}</td>
         <td><strong>${money(t.amount)}</strong></td>
         <td>${escape(t.transferContent)}</td>
@@ -494,7 +538,7 @@ function renderQuickAccounts() {
           (a, i) => `<tr>
         <td>${i + 1}</td>
         <td>${escape(a.bank.shortName)}</td>
-        <td><strong>${escape(a.accountNumber)}</strong></td>
+        <td>${receiversCell(a)}</td>
         <td>${escape(a.ownerName)}</td>
         <td>${escape(a.user.email)}</td>
         <td>${escape(subscriptionText(a.subscription))}</td>
@@ -512,7 +556,7 @@ async function quickFinish(sessionId) {
   await checkSession(sessionId);
   const account = sessionResults.get(sessionId)?.bankAccount;
   if (account) {
-    $("#quick-done-account").innerHTML = `<strong>${escape(account.bank.shortName ?? account.bank.code)} · ${escape(account.accountNumber)}</strong><br>${escape(account.ownerName ?? "")}`;
+    $("#quick-done-account").innerHTML = `<strong>${escape(account.bank.shortName ?? account.bank.code)} · ${escape(account.accountNumber)}</strong><br>${escape(account.ownerName ?? "")}${receiversCell(account)}`;
   }
 }
 
@@ -699,10 +743,11 @@ document.addEventListener("click", async (event) => {
       loadSubscriptions().catch((err) => log("Lỗi tải", err.message));
     }
     if (el.dataset.simulate) {
-      const input = await askSimulation(account);
+      const target = shownAccounts.find((x) => x.id === el.dataset.simulate);
+      const input = target && (await askSimulation(target));
       if (!input) return;
       const tx = await call("POST", `/api/bank-accounts/${el.dataset.simulate}/simulate-transaction`, input);
-      log("Đã giả lập giao dịch", { id: tx.id, type: tx.type, amount: tx.amount, source: tx.source });
+      log("Đã giả lập giao dịch", { id: tx.id, vaAccountNumber: tx.vaAccountNumber, type: tx.type, amount: tx.amount, source: tx.source });
       loadTransactions().catch((err) => log("Lỗi tải", err.message));
       loadWebhooks().catch((err) => log("Lỗi tải", err.message));
     }
